@@ -33,5 +33,10 @@ export function createApp(config: RigConfig = loadConfig()) {
     );
   });
 
+  app.get('/api/digest/:night', (c) => {
+    const data = night(config.runsDir, c.req.param('night'));
+    return data ? c.json({ night: c.req.param('night'), ...data }) : c.json({ error: 'no such night' }, 404);
+  });
+
   return app;
 }
