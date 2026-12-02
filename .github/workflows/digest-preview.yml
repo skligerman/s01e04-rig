@@ -1,0 +1,68 @@
+name: Digest preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      marked:
+        description: Include the course marker in the public page
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck && pnpm test
+      - name: Render and verify the standalone digest
+        env:
+          MARKED: ${{ inputs.marked }}
+          LANE_MARKER: ${{ inputs.marked && secrets.S01E04_LANE_MARKER || '' }}
+        run: |
+          mkdir site
+          pnpm exec tsx -e '
+          import { writeFileSync } from "node:fs";
+          import { createApp } from "./src/app.tsx";
+          void (async () => {
+            const marker = process.env.LANE_MARKER?.trim();
+            if (process.env.MARKED === "true" && !marker) throw new Error("Missing course marker");
+            const reply = await createApp().request("/digest/2026-10-28");
+            const html = await reply.text();
+            if (reply.status !== 200 || !html.includes("digest · 2026-10-28") || /<script\b/i.test(html)) throw new Error("Invalid digest HTML");
+            if (!html.includes(marker || "no marker set")) throw new Error("Wrong marker state");
+            writeFileSync("site/index.html", html);
+          })().catch((error) => { console.error(error); process.exitCode = 1; });'
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          retention-days: 1
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: pages
